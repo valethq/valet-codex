@@ -97,6 +97,7 @@ export function fakeCtx(config: CodexConfig, spawn?: Spawner, blobs: Record<stri
 export async function collect(it: AsyncIterable<AgentEvent>): Promise<AgentEvent[]> {
   const events: AgentEvent[] = [];
   for await (const e of it) {
+    if (e.type === "interaction") void e.respond({ type: "option", optionId: "allow" });
     if (e.type === "permission") e.respond(true);
     events.push(e);
   }

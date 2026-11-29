@@ -1,5 +1,7 @@
 import type {
   AgentEvent,
+  AgentInteractionRequest,
+  AgentInteractionResponse,
   AgentSession,
   Logger,
   ModelContent,
@@ -58,8 +60,8 @@ interface Turn {
   completed: boolean;
   /** Aborts valet tool calls that belong to this turn. */
   tools: AbortController;
-  /** Permission prompts still waiting; answered "no" when the turn ends. */
-  asks: Set<(allow: boolean) => void>;
+  /** Interaction prompts still waiting; declined when the turn ends. */
+  asks: Set<(response: AgentInteractionResponse) => void>;
   done: Promise<void>;
   finish(): void;
 }
@@ -282,7 +284,7 @@ export class CodexSession implements AgentSession, ThreadListener {
   private async interrupt(t: Turn): Promise<void> {
     t.aborted = true;
     t.tools.abort();
-    for (const ask of t.asks) ask(false);
+    for (const ask of t.asks) ask({ type: "option", optionId: "deny" });
     t.asks.clear();
     const turnId = t.state.turnId;
     if (!turnId || !this.loaded || t.interruptSent) return;
@@ -294,7 +296,7 @@ export class CodexSession implements AgentSession, ThreadListener {
   private complete(t: Turn): void {
     if (t.completed) return;
     t.completed = true;
-    for (const ask of t.asks) ask(false);
+    for (const ask of t.asks) ask({ type: "option", optionId: "deny" });
     t.asks.clear();
     t.channel.end();
     t.finish();
@@ -380,25 +382,36 @@ export class CodexSession implements AgentSession, ThreadListener {
         return this.callTool(params);
       case "item/commandExecution/requestApproval": {
         const what = typeof params.command === "string" ? params.command : "a command";
-        const ok = await this.ask(String(params.itemId), withReason(`Run ${what}`, params.reason));
+        const ok = await this.askPermission(String(params.itemId), withReason(`Run ${what}`, params.reason), {
+          command: params.command,
+          reason: params.reason,
+        });
         return { decision: ok ? "accept" : "decline" };
       }
       case "item/fileChange/requestApproval": {
-        const ok = await this.ask(String(params.itemId), withReason("Apply file changes", params.reason));
+        const ok = await this.askPermission(
+          String(params.itemId),
+          withReason("Apply file changes", params.reason),
+          {
+            changes: params.changes ?? params.files ?? params.input,
+            reason: params.reason,
+          },
+        );
         return { decision: ok ? "accept" : "decline" };
       }
       case "item/permissions/requestApproval": {
-        const ok = await this.ask(
+        const ok = await this.askPermission(
           String(params.itemId),
           withReason("Grant extra permissions", params.reason),
+          { permissions: params.permissions, reason: params.reason },
+          "Allow for this turn",
         );
         return { permissions: ok ? granted(params.permissions) : {}, scope: "turn" };
       }
       case "item/tool/requestUserInput":
-        // spec-gap: an agent provider has no way to ask the user a question mid-turn, so Codex gets no answers.
-        return { answers: {} };
+        return { answers: await this.askUserInput(params) };
       case "mcpServer/elicitation/request":
-        return { action: "decline", content: null, _meta: null };
+        return this.askElicitation(params);
       default:
         throw new RpcError(-32601, `valet does not handle ${method}`);
     }
@@ -422,17 +435,90 @@ export class CodexSession implements AgentSession, ThreadListener {
     this.complete(t);
   }
 
-  private ask(callId: string, title: string): Promise<boolean> {
+  private interact(request: AgentInteractionRequest): Promise<AgentInteractionResponse> {
     const t = this.turn;
-    if (!t || t.completed || t.aborted) return Promise.resolve(false);
-    return new Promise<boolean>((resolve) => {
-      const respond = (allow: boolean) => {
+    const denied: AgentInteractionResponse = { type: "option", optionId: "deny" };
+    if (!t || t.completed || t.aborted) return Promise.resolve(denied);
+    return new Promise<AgentInteractionResponse>((resolve) => {
+      const respond = (response: AgentInteractionResponse) => {
         if (!t.asks.delete(respond)) return;
-        resolve(allow);
+        resolve(response);
       };
       t.asks.add(respond);
-      t.channel.push({ type: "permission", request: { callId, title }, respond });
+      t.channel.push({ type: "interaction", request, respond });
     });
+  }
+
+  private async askPermission(
+    callId: string,
+    title: string,
+    detail: unknown,
+    allowLabel = "Allow",
+  ): Promise<boolean> {
+    const response = await this.interact({
+      kind: "permission",
+      title,
+      summary: title,
+      callId,
+      detail,
+      options: [
+        { id: "allow", label: allowLabel, tone: "allow", persistence: "once" },
+        { id: "deny", label: "Deny", tone: "deny", persistence: "once" },
+      ],
+    });
+    return response.type === "option" && response.optionId === "allow";
+  }
+
+  /** Codex's tool input questions are not one fixed schema across versions; map the common option/text shapes. */
+  private async askUserInput(params: Obj): Promise<Obj> {
+    const questions = Array.isArray(params.questions) ? (params.questions as Obj[]) : [];
+    const answers: Obj = {};
+    for (const [index, question] of questions.entries()) {
+      const id = String(question.id ?? question.key ?? `q${index + 1}`);
+      const text = String(question.question ?? question.title ?? question.prompt ?? "Answer this question");
+      const rawOptions = Array.isArray(question.options) ? (question.options as unknown[]) : [];
+      const options = rawOptions.map((option, i) =>
+        typeof option === "string"
+          ? { id: option, label: option, tone: "neutral" as const }
+          : {
+              id: String((option as Obj).id ?? (option as Obj).value ?? `option${i + 1}`),
+              label: String(
+                (option as Obj).label ?? (option as Obj).id ?? (option as Obj).value ?? `Option ${i + 1}`,
+              ),
+              tone: "neutral" as const,
+            },
+      );
+      const response = await this.interact({
+        kind: "question",
+        title: text,
+        summary: text,
+        callId: String(params.itemId ?? id),
+        detail: question,
+        ...(options.length ? { options } : {}),
+      });
+      if (response.type === "option") answers[id] = response.optionId;
+      else if (response.type === "text") answers[id] = response.text;
+      else answers[id] = response.values;
+    }
+    return answers;
+  }
+
+  private async askElicitation(params: Obj): Promise<Obj> {
+    const message = String(params.message ?? params.title ?? "Input requested");
+    const schema = (params.requestedSchema ?? params.requested_schema ?? params.schema) as
+      | Record<string, unknown>
+      | undefined;
+    const response = await this.interact({
+      kind: "input",
+      title: message,
+      summary: message,
+      detail: params,
+      ...(schema ? { inputSchema: schema } : {}),
+      options: [{ id: "deny", label: "Decline", tone: "deny" }],
+    });
+    if (response.type === "values") return { action: "accept", content: response.values, _meta: null };
+    if (response.type === "text") return { action: "accept", content: { text: response.text }, _meta: null };
+    return { action: "decline", content: null, _meta: null };
   }
 
   private async callTool(params: Obj): Promise<unknown> {

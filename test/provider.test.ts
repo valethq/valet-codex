@@ -304,7 +304,7 @@ test("valet's tools run through ToolSurface.call; images go back as data URLs", 
   expect(events.find((e) => e.type === "tool-start")).toMatchObject({ name: "exec", title: "ls" });
 });
 
-test("approval requests become permission events", async () => {
+test("approval requests become structured interaction events", async () => {
   const replies: unknown[] = [];
   const codex = new FakeCodex(async (c) => {
     replies.push(
@@ -329,11 +329,12 @@ test("approval requests become permission events", async () => {
   const titles: string[] = [];
   let n = 0;
   for await (const e of s.prompt(input("go"), ac()))
-    if (e.type === "permission") {
+    if (e.type === "interaction") {
       titles.push(e.request.title);
-      e.respond(n++ !== 1);
+      void e.respond({ type: "option", optionId: n++ !== 1 ? "allow" : "deny" });
     }
   expect(titles).toEqual(["Run curl x (network)", "Apply file changes", "Grant extra permissions"]);
+  expect(n).toBe(3);
   expect(replies).toEqual([
     { decision: "accept" },
     { decision: "decline" },
