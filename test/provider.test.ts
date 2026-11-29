@@ -343,6 +343,37 @@ test("approval requests become structured interaction events", async () => {
   ]);
 });
 
+test("requestUserInput answers use Codex's nested answer shape", async () => {
+  const replies: unknown[] = [];
+  const codex = new FakeCodex(async (c) => {
+    replies.push(
+      await c.request("item/tool/requestUserInput", {
+        itemId: "u1",
+        questions: [
+          {
+            id: "color",
+            header: "Pick a color",
+            question: "Which color?",
+            options: [
+              { label: "red", description: "Red" },
+              { label: "blue", description: "Blue" },
+            ],
+          },
+        ],
+      }),
+    );
+    c.emit("turn/completed", { turn: { id: c.turnId, status: "completed" } });
+  });
+  h = fakeCtx({}, codex.spawn);
+  const s = await open(h);
+  for await (const e of s.prompt(input("go"), ac()))
+    if (e.type === "interaction") {
+      expect(e.request).toMatchObject({ kind: "question", title: "Which color?" });
+      void e.respond({ type: "option", optionId: "blue" });
+    }
+  expect(replies).toEqual([{ answers: { color: { answers: ["blue"] } } }]);
+});
+
 test("abort interrupts the turn and closes tools Codex left open", async () => {
   const codex = new FakeCodex(async (c) => {
     c.emit("item/started", {

@@ -496,9 +496,13 @@ export class CodexSession implements AgentSession, ThreadListener {
         detail: question,
         ...(options.length ? { options } : {}),
       });
-      if (response.type === "option") answers[id] = response.optionId;
-      else if (response.type === "text") answers[id] = response.text;
-      else answers[id] = response.values;
+      const value =
+        response.type === "option"
+          ? response.optionId
+          : response.type === "text"
+            ? response.text
+            : JSON.stringify(response.values);
+      answers[id] = { answers: [value] };
     }
     return answers;
   }
