@@ -21,6 +21,7 @@ export const BUILTIN_TOOL_FEATURES = [
   "browser_use",
   "computer_use",
   "tool_suggest",
+  "default_mode_request_user_input",
 ] as const;
 
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -56,6 +57,8 @@ export function threadParams(o: ThreadOptions): Obj {
   const ours: Obj = {
     features: {
       hooks: true,
+      default_mode_request_user_input: true,
+      send_message_to_user_async: false,
       ...(o.hideBuiltinTools && Object.fromEntries(BUILTIN_TOOL_FEATURES.map((f) => [f, false]))),
     },
     hooks: o.gate.hooks(o.trust),

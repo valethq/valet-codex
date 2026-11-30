@@ -45,6 +45,8 @@ beforeAll(() => {
     codexPath: codex,
     env: { CODEX_HOME: temp.make("valet-codex-home-") },
     args: [
+      "--enable",
+      "send_message_to_user_async",
       "-c",
       `model_providers.fake={name="fake",base_url="${model.url}",wire_api="responses"}`,
       "-c",
@@ -64,6 +66,48 @@ afterAll(async () => {
 
 const ac = () => new AbortController().signal;
 const session = (id: string) => open(h, { sessionId: id, model: "test-model", cwd: work, tools });
+
+test.skipIf(!available)(
+  "the real app-server waits for an answer to a Default mode question",
+  async () => {
+    const s = await session("question");
+    const firstRequest = model.requests.length;
+    const args = {
+      questions: [
+        {
+          id: "drink",
+          header: "Drink",
+          question: "What would you like?",
+          options: [
+            { label: "Coffee", description: "Hot coffee" },
+            { label: "Tea", description: "Hot tea" },
+          ],
+        },
+      ],
+    };
+    try {
+      const events = [];
+      for await (const event of s.prompt(input(`CALL request_user_input ${JSON.stringify(args)}`), ac())) {
+        events.push(event);
+        if (event.type !== "interaction") continue;
+        expect(model.requests).toHaveLength(firstRequest + 1);
+        const names = ((model.requests[firstRequest]?.tools ?? []) as { name?: string }[]).map(
+          (tool) => tool.name,
+        );
+        expect(names).toContain("request_user_input");
+        expect(names).not.toContain("request_user_input_async");
+        expect(event.request.options?.map((option) => option.id)).toEqual(["Coffee", "Tea"]);
+        await event.respond({ type: "option", optionId: "Tea" });
+      }
+      expect(events.some((event) => event.type === "interaction")).toBe(true);
+      expect(textOf(events)).toContain('"answers":["Tea"]');
+      expect(events.at(-1)).toEqual({ type: "finish", reason: "stop" });
+    } finally {
+      await s.close();
+    }
+  },
+  60_000,
+);
 
 test.skipIf(!available)(
   "a plain turn round-trips through the real app-server",
@@ -92,9 +136,11 @@ test.skipIf(!available)(
     const blocked = join(work, "blocked");
     const denied = await collect(s.prompt(input(`CALL exec_command {"cmd":"touch ${blocked}"}`), ac()));
     verdict = (_n, i) => ({ input: i });
+    const call = denied.find((event) => event.type === "tool-start");
+    if (!call) throw new Error("Expected a tool start for the denied call");
     expect(denied).toContainEqual({
       type: "tool-end",
-      callId: "call_2",
+      callId: call.callId,
       status: "error",
       output: "Denied: not here",
     });

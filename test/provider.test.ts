@@ -53,7 +53,12 @@ test("open: spawns app-server once, starts a thread with the gate hook trusted",
   ]);
   const config = p.config as Record<string, Record<string, unknown>>;
   expect(config.model_provider as unknown).toBe("x");
-  expect(config.features).toEqual({ foo: true, hooks: true });
+  expect(config.features).toEqual({
+    foo: true,
+    hooks: true,
+    default_mode_request_user_input: true,
+    send_message_to_user_async: false,
+  });
   expect(config.hooks?.state).toEqual({
     "/<session-flags>/config.toml:pre_tool_use:0:0": { trusted_hash: HASH },
   });
@@ -578,6 +583,7 @@ test("hideBuiltinTools turns Codex's tool features off; a settings change applie
     shell_tool: false,
     unified_exec: false,
     view_image: false,
+    default_mode_request_user_input: false,
   });
   expect(p.config.web_search as unknown).toBe("disabled");
 });

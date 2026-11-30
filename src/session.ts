@@ -481,7 +481,9 @@ export class CodexSession implements AgentSession, ThreadListener {
         typeof option === "string"
           ? { id: option, label: option, tone: "neutral" as const }
           : {
-              id: String((option as Obj).id ?? (option as Obj).value ?? `option${i + 1}`),
+              id: String(
+                (option as Obj).id ?? (option as Obj).value ?? (option as Obj).label ?? `option${i + 1}`,
+              ),
               label: String(
                 (option as Obj).label ?? (option as Obj).id ?? (option as Obj).value ?? `Option ${i + 1}`,
               ),
