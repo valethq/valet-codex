@@ -179,7 +179,13 @@ function text(st: TurnState, id: string, delta: string): AgentEvent[] {
 }
 
 /** Maps one app-server notification for the active turn to valet events. */
-export function mapNotification(method: string, p: Obj, st: TurnState, aborted: boolean): AgentEvent[] {
+export function mapNotification(
+  method: string,
+  p: Obj,
+  st: TurnState,
+  aborted: boolean,
+  steer?: (text: string) => Promise<boolean>,
+): AgentEvent[] {
   switch (method) {
     case "turn/started":
       st.turnId = str((p.turn as Obj | undefined)?.id) ?? st.turnId;
@@ -221,6 +227,29 @@ export function mapNotification(method: string, p: Obj, st: TurnState, aborted: 
       const id = String(item.id);
       if (item.type === "contextCompaction") return [{ type: "compaction-end", status: "completed" }];
       if (item.type === "agentMessage") {
+        if (steer && item.delivery === "async" && Array.isArray(item.questions)) {
+          const questions: AgentEvent[] = [];
+          for (const question of item.questions as Obj[]) {
+            const title = str(question?.title);
+            if (!title?.trim()) continue;
+            const choices = Array.isArray(question.options)
+              ? question.options.filter(
+                  (option): option is string => typeof option === "string" && option.trim() !== "",
+                )
+              : [];
+            questions.push({
+              type: "async-question",
+              request: {
+                kind: "question",
+                title,
+                callId: id,
+                ...(choices.length && { options: choices.map((label) => ({ id: label, label })) }),
+              },
+              steer,
+            });
+          }
+          if (questions.length) return questions;
+        }
         const events = st.streamedText.has(id) ? [] : text(st, id, str(item.text) ?? "");
         st.textEnded = true;
         return events;

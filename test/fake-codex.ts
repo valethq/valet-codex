@@ -181,6 +181,8 @@ export class FakeProcess {
         if (t) t.loaded = false;
         return { status: "unsubscribed" };
       }
+      case "turn/steer":
+        return { turnId: p.expectedTurnId };
       case "turn/start":
       case "thread/compact/start": {
         const threadId = String(p.threadId);

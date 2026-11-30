@@ -45,8 +45,6 @@ beforeAll(() => {
     codexPath: codex,
     env: { CODEX_HOME: temp.make("valet-codex-home-") },
     args: [
-      "--enable",
-      "send_message_to_user_async",
       "-c",
       `model_providers.fake={name="fake",base_url="${model.url}",wire_api="responses"}`,
       "-c",
@@ -95,7 +93,6 @@ test.skipIf(!available)(
           (tool) => tool.name,
         );
         expect(names).toContain("request_user_input");
-        expect(names).not.toContain("request_user_input_async");
         expect(event.request.options?.map((option) => option.id)).toEqual(["Coffee", "Tea"]);
         await event.respond({ type: "option", optionId: "Tea" });
       }
@@ -118,6 +115,38 @@ test.skipIf(!available)(
     expect(events.at(-1)).toEqual({ type: "finish", reason: "stop" });
     expect(model.requests.at(-1)?.prompt_cache_key).toBe(s.resumeId);
     await s.close();
+  },
+  60_000,
+);
+
+test.skipIf(!available)(
+  "the real app-server emits structured async questions and finishes without an answer",
+  async () => {
+    const s = await open(h, { sessionId: "async-question", model: "gpt-6.2-sol", cwd: work, tools });
+    try {
+      const events = await collect(
+        s.prompt(
+          input(
+            'CALL request_user_input_async {"questions":[{"title":"What drink?","options":["Tea","Coffee"]}]}',
+          ),
+          ac(),
+        ),
+      );
+      const question = events.find((event) => event.type === "async-question");
+      expect(question?.request).toMatchObject({
+        kind: "question",
+        title: "What drink?",
+        options: [
+          { id: "Tea", label: "Tea" },
+          { id: "Coffee", label: "Coffee" },
+        ],
+      });
+      expect(textOf(events)).not.toContain("What drink?");
+      expect(events.at(-1)).toEqual({ type: "finish", reason: "stop" });
+      expect(await question?.steer("Tea")).toBe(false);
+    } finally {
+      await s.close();
+    }
   },
   60_000,
 );

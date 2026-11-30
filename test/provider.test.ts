@@ -57,7 +57,6 @@ test("open: spawns app-server once, starts a thread with the gate hook trusted",
     foo: true,
     hooks: true,
     default_mode_request_user_input: true,
-    send_message_to_user_async: false,
   });
   expect(config.hooks?.state).toEqual({
     "/<session-flags>/config.toml:pre_tool_use:0:0": { trusted_hash: HASH },
@@ -379,6 +378,43 @@ test("requestUserInput answers use Codex's nested answer shape", async () => {
   expect(replies).toEqual([{ answers: { color: { answers: ["blue"] } } }]);
 });
 
+test("answers steer only the active turn that asked the async question", async () => {
+  const answered = Promise.withResolvers<void>();
+  const codex = new FakeCodex(async (c) => {
+    c.emit("item/completed", {
+      item: {
+        type: "agentMessage",
+        id: "q1",
+        delivery: "async",
+        text: "Which color?",
+        questions: [{ title: "Which color?", options: ["red", "blue"] }],
+      },
+    });
+    await answered.promise;
+    c.emit("turn/completed", { turn: { id: c.turnId, status: "completed" } });
+  });
+  h = fakeCtx({}, codex.spawn);
+  const s = await open(h);
+  let steer: ((text: string) => Promise<boolean>) | undefined;
+  const events = [];
+  for await (const event of s.prompt(input("go"), ac())) {
+    events.push(event);
+    if (event.type !== "async-question") continue;
+    steer = event.steer;
+    expect(await steer("blue")).toBe(true);
+    answered.resolve();
+  }
+  expect(await steer?.("red")).toBe(false);
+  expect(textOf(events)).toBe("");
+  expect(codex.calls("turn/steer")).toEqual([
+    {
+      threadId: "thr_1",
+      expectedTurnId: "turn_1",
+      input: [{ type: "text", text: "blue", text_elements: [] }],
+    },
+  ]);
+});
+
 test("abort interrupts the turn and closes tools Codex left open", async () => {
   const codex = new FakeCodex(async (c) => {
     c.emit("item/started", {
@@ -584,6 +620,7 @@ test("hideBuiltinTools turns Codex's tool features off; a settings change applie
     unified_exec: false,
     view_image: false,
     default_mode_request_user_input: false,
+    send_message_to_user_async: false,
   });
   expect(p.config.web_search as unknown).toBe("disabled");
 });

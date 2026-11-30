@@ -363,8 +363,34 @@ export class CodexSession implements AgentSession, ThreadListener {
       this.finished(t);
       return;
     }
-    for (const ev of mapNotification(method, params, t.state, t.aborted)) t.channel.push(ev);
+    for (const ev of mapNotification(method, params, t.state, t.aborted, (text) => this.steer(t, text)))
+      t.channel.push(ev);
     if (method === "turn/started" && t.aborted) void this.interrupt(t);
+  }
+
+  private async steer(t: Turn, text: string): Promise<boolean> {
+    const expectedTurnId = t.state.turnId;
+    if (this.turn !== t || t.aborted || !expectedTurnId) return false;
+    const { rpc } = await this.init.server.connect();
+    if (this.turn !== t || t.aborted) return false;
+    try {
+      await rpc.request("turn/steer", {
+        threadId: this.threadId,
+        expectedTurnId,
+        input: [{ type: "text", text, text_elements: [] }],
+      });
+      return true;
+    } catch (error) {
+      if (this.turn !== t || t.aborted) return false;
+      if (
+        error instanceof RpcError &&
+        /no active turn|expected (?:active )?turn|turn id mismatch|active turn already ended/i.test(
+          error.message,
+        )
+      )
+        return false;
+      throw error;
+    }
   }
 
   lost(error: Error): void {
