@@ -586,6 +586,29 @@ test("an idle thread is unsubscribed and resumed by the next prompt", async () =
   expect(codex.calls("thread/resume")).toHaveLength(1);
 });
 
+test("an idle thread that disappears is rebuilt before the next prompt", async () => {
+  const codex = new FakeCodex();
+  h = fakeCtx({ idleCloseMs: 20 }, codex.spawn);
+  const s = await open(h);
+  await collect(s.prompt(input("one"), ac()));
+  await Bun.sleep(60);
+  codex.threads.delete(s.resumeId);
+  const events = await collect(
+    s.prompt(
+      {
+        ...input("missing turns only"),
+        reseed: async () => input("full history and next prompt").content,
+      },
+      ac(),
+    ),
+  );
+  expect(s.resumeId).toBe("thr_2");
+  expect(codex.calls("turn/start").at(-1)?.input).toEqual([
+    { type: "text", text: "full history and next prompt", text_elements: [] },
+  ]);
+  expect(events.some((event) => event.type === "notice")).toBe(false);
+});
+
 test("rate-limit updates become notices in running turns, once per window", async () => {
   const limits = { limitId: "codex", primary: { usedPercent: 91, windowDurationMins: 300, resetsAt: 9e9 } };
   const codex = new FakeCodex(async (c) => {

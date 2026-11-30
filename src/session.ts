@@ -4,7 +4,6 @@ import type {
   AgentInteractionResponse,
   AgentSession,
   Logger,
-  ModelContent,
   ModelOptions,
   ToolSpec,
   ToolSurface,
@@ -216,30 +215,31 @@ export class CodexSession implements AgentSession, ThreadListener {
   }
 
   async *prompt(
-    input: { content: ModelContent[]; preamble?: string },
+    input: Parameters<AgentSession["prompt"]>[0],
     signal: AbortSignal,
   ): AsyncIterable<AgentEvent> {
-    let items: unknown[];
     if (input.preamble) this.pendingPersona = input.preamble;
-    try {
-      items = await userInput(input.content, this.init.readBlob);
-    } catch (e) {
-      yield { type: "finish", reason: "error", error: message(e) };
-      return;
-    }
+    const threadId = this.threadId;
     const summary = this.init.cfg().reasoningSummary ?? "auto";
-    yield* this.run(async (rpc) => {
-      const r = await rpc.request("turn/start", {
-        threadId: this.threadId,
-        input: items,
-        model: this.model,
-        ...(this.effort && { effort: this.effort }),
-        ...this.tier(),
-        summary,
-      });
-      this.used = true;
-      return r;
-    }, signal);
+    yield* this.run(
+      async (rpc) => {
+        const reseeded = this.threadId !== threadId && input.reseed;
+        const content = reseeded ? await reseeded() : input.content;
+        const items = await userInput(content, this.init.readBlob);
+        const r = await rpc.request("turn/start", {
+          threadId: this.threadId,
+          input: items,
+          model: this.model,
+          ...(this.effort && { effort: this.effort }),
+          ...this.tier(),
+          summary,
+        });
+        this.used = true;
+        return r;
+      },
+      signal,
+      input.reseed !== undefined,
+    );
   }
 
   /** Codex compacts as a turn of its own and reports it as a `contextCompaction` item. */
@@ -249,7 +249,7 @@ export class CodexSession implements AgentSession, ThreadListener {
     return this.run((rpc) => rpc.request("thread/compact/start", { threadId: this.threadId }), signal);
   }
 
-  private async ensureLoaded() {
+  private async ensureLoaded(canReseed: boolean) {
     const next = this.pendingPersona;
     this.pendingPersona = undefined;
     if (next && next !== this.persona) {
@@ -262,7 +262,7 @@ export class CodexSession implements AgentSession, ThreadListener {
     } else if (!this.loaded) {
       const before = this.threadId;
       await this.load(this.threadId);
-      if (this.threadId !== before)
+      if (this.threadId !== before && !canReseed)
         this.turn?.channel.push({
           type: "notice",
           level: "warning",
@@ -306,6 +306,7 @@ export class CodexSession implements AgentSession, ThreadListener {
   private async *run(
     start: (rpc: Awaited<ReturnType<CodexSession["ensureLoaded"]>>) => Promise<unknown>,
     signal: AbortSignal,
+    canReseed = false,
   ): AsyncIterable<AgentEvent> {
     clearTimeout(this.idle);
     await this.settle();
@@ -328,7 +329,7 @@ export class CodexSession implements AgentSession, ThreadListener {
     signal.addEventListener("abort", abort, { once: true });
     try {
       try {
-        const rpc = await this.ensureLoaded();
+        const rpc = await this.ensureLoaded(canReseed);
         if (signal.aborted) {
           this.complete(t);
           yield { type: "finish", reason: "cancelled" };
