@@ -184,6 +184,7 @@ export function usageBlocks(s: UsageState, now = Date.now()): Display[] {
 }
 
 export interface UsageService {
+  account(): Promise<{ text: string; tone: SettingsTone }>;
   view(): Promise<Display[]>;
   refresh(force?: boolean): Promise<void>;
   /** Folds an `account/rateLimits/updated` snapshot into the cached reading. */
@@ -197,6 +198,7 @@ export function createUsage(
   now = Date.now,
 ): UsageService {
   const state: UsageState = {};
+  let accountStatus: { text: string; tone: SettingsTone } | undefined;
   let failedAt: number | undefined;
   let inflight: Promise<void> | undefined;
 
@@ -207,7 +209,15 @@ export function createUsage(
     });
     try {
       const account = await Promise.race([request("account/read", {}), timeout]);
-      const signedIn = isObj(account) && isObj(account.account) && account.account.type === "chatgpt";
+      const auth = isObj(account) && isObj(account.account) ? account.account.type : undefined;
+      const signedIn = auth === "chatgpt";
+      accountStatus = signedIn
+        ? { text: "ChatGPT signed in", tone: "good" }
+        : auth === "apiKey"
+          ? { text: "Codex using an API key", tone: "good" }
+          : isObj(account) && account.requiresOpenaiAuth === false
+            ? { text: "OpenAI sign-in is not required", tone: "normal" }
+            : { text: "Codex signed out. Run codex login.", tone: "warning" };
       const limits = signedIn
         ? await Promise.race([request("account/rateLimits/read", {}), timeout])
         : undefined;
@@ -250,6 +260,10 @@ export function createUsage(
       const replaced = new Set(fresh.map(key));
       snap.rows = [...snap.rows.filter((r) => !replaced.has(key(r))), ...fresh];
       state.at = now();
+    },
+    async account() {
+      await refresh();
+      return accountStatus ?? { text: "Account status unavailable", tone: "normal" };
     },
     async view() {
       const pending = refresh();

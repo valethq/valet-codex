@@ -13,6 +13,12 @@
       "inference": {
         "subsections": [
           {
+            "id": "account",
+            "label": "Account",
+            "order": -2,
+            "items": [{ "type": "badge", "from": "auth" }]
+          },
+          {
             "id": "behaviour",
             "label": "Behaviour",
             "items": [
@@ -63,53 +69,6 @@
                   "default": "on-request",
                   "style": "cards"
                 }
-              },
-              {
-                "id": "utilityModel",
-                "label": "Utility model",
-                "summary": "Model and effort for small side jobs such as naming sessions. No model turns them off.",
-                "input": {
-                  "type": "group",
-                  "layout": "row",
-                  "inputs": [
-                    {
-                      "id": "model",
-                      "type": "ref",
-                      "label": "Model",
-                      "placeholder": "Off",
-                      "options": {
-                        "from": "models"
-                      }
-                    },
-                    {
-                      "id": "effort",
-                      "type": "select",
-                      "label": "Effort",
-                      "options": {
-                        "from": "efforts",
-                        "args": {
-                          "model": {
-                            "$": "utilityModel.model"
-                          }
-                        }
-                      },
-                      "when": {
-                        "set": "utilityModel.model"
-                      }
-                    }
-                  ],
-                  "default": {
-                    "model": "gpt-6-luna",
-                    "effort": "low"
-                  }
-                },
-                "migrate": [
-                  {
-                    "map": {
-                      "match": "^\\s*(?<model>.*?)(?:-(?<effort>low|medium|high|xhigh|max|minimal|none|ultra))?\\s*$"
-                    }
-                  }
-                ]
               },
               {
                 "id": "rateLimitNoticeAt",
@@ -169,7 +128,7 @@
               {
                 "id": "hideBuiltinTools",
                 "label": "Hide built-in tools",
-                "summary": "Turn off Codex's own tools (shell, view_image, web search, ...) where Codex allows it, leaving valet's.",
+                "summary": "Disable supported Codex built-ins, including shell and web search. Some code-mode tools remain available.",
                 "input": {
                   "type": "bool",
                   "default": false
@@ -223,93 +182,57 @@
             ]
           },
           {
-            "id": "runtime",
-            "label": "Runtime",
+            "id": "models",
+            "label": "Models",
             "items": [
               {
-                "id": "useValetHome",
-                "label": "Use Valet's Codex home",
-                "summary": "Keep new Valet conversations out of your regular Codex history.",
-                "details": "Stores Codex state under this plugin's Valet data directory. Existing conversations stay in their original home. Set up authentication in the new home if needed.",
+                "id": "utilityModel",
+                "label": "Utility model",
+                "summary": "Model and effort for small side jobs such as naming sessions. No model turns them off.",
                 "input": {
-                  "type": "bool",
-                  "default": false
-                },
-                "apply": "restart"
-              },
-              {
-                "id": "reuseExistingConfig",
-                "label": "Reuse existing Codex config.toml",
-                "summary": "Copy config.toml into Valet's home if it has no copy yet.",
-                "details": "Valet keeps its own copy. Turning this off leaves the copied file in place.",
-                "input": {
-                  "type": "bool",
-                  "default": false
-                },
-                "when": {
-                  "eq": ["useValetHome", true]
-                },
-                "apply": "restart"
-              },
-              {
-                "id": "idleCloseMs",
-                "label": "Unload idle threads after (ms)",
-                "summary": "The next prompt resumes the thread. 0 keeps them loaded.",
-                "input": {
-                  "type": "duration",
-                  "min": 0,
-                  "default": 900000
-                },
-                "advanced": true
-              },
-              {
-                "id": "codexPath",
-                "label": "Codex binary",
-                "summary": "Unset: codex on PATH, then ~/.local/bin/codex. Applies when the app-server next starts.",
-                "input": {
-                  "type": "path",
-                  "kind": "file"
-                },
-                "advanced": true
-              },
-              {
-                "id": "args",
-                "label": "App-server arguments",
-                "summary": "Extra arguments for codex app-server.",
-                "input": {
-                  "type": "tags"
-                },
-                "advanced": true
-              },
-              {
-                "id": "env",
-                "label": "App-server environment",
-                "summary": "Merged over valet's own, e.g. CODEX_HOME.",
-                "input": {
-                  "type": "map",
-                  "value": {
-                    "type": "string"
+                  "type": "group",
+                  "layout": "row",
+                  "inputs": [
+                    {
+                      "id": "model",
+                      "type": "ref",
+                      "label": "Model",
+                      "placeholder": "Off",
+                      "options": {
+                        "from": "models"
+                      }
+                    },
+                    {
+                      "id": "effort",
+                      "type": "select",
+                      "label": "Effort",
+                      "options": {
+                        "from": "efforts",
+                        "args": {
+                          "model": {
+                            "$": "utilityModel.model"
+                          }
+                        }
+                      },
+                      "when": {
+                        "set": "utilityModel.model"
+                      }
+                    }
+                  ],
+                  "default": {
+                    "model": "gpt-6-luna",
+                    "effort": "low"
                   }
                 },
-                "advanced": true
-              },
-              {
-                "id": "config",
-                "label": "Codex config overrides",
-                "summary": "Sent with every thread, one dotted key per row, e.g. model_provider = my-proxy. Values that parse as JSON (numbers, true, {...}) are sent as that.",
-                "input": {
-                  "type": "map",
-                  "key": {
-                    "type": "string",
-                    "label": "Key"
-                  },
-                  "value": {
-                    "type": "string",
-                    "label": "Value"
+                "migrate": [
+                  {
+                    "map": {
+                      "match": "^\\s*(?<model>.*?)(?:-(?<effort>low|medium|high|xhigh|max|minimal|none|ultra))?\\s*$"
+                    }
                   }
-                },
-                "advanced": true
+                ]
               },
+              { "type": "action", "text": "Reload models", "action": "reloadModels" },
               {
                 "id": "models",
                 "label": "Model list",
@@ -426,6 +349,96 @@
                         "label": "Fast by default"
                       }
                     ]
+                  }
+                },
+                "advanced": true
+              }
+            ]
+          },
+          {
+            "id": "runtime",
+            "label": "Runtime",
+            "items": [
+              {
+                "id": "useValetHome",
+                "label": "Use Valet's Codex home",
+                "summary": "Keep new Valet conversations out of your regular Codex history.",
+                "details": "Stores Codex state under this plugin's Valet data directory. Existing conversations stay in their original home. Set up authentication in the new home if needed.",
+                "input": {
+                  "type": "bool",
+                  "default": false
+                },
+                "apply": "restart"
+              },
+              {
+                "id": "reuseExistingConfig",
+                "label": "Reuse existing Codex config.toml",
+                "summary": "Copy config.toml into Valet's home if it has no copy yet.",
+                "details": "Valet keeps its own copy. Turning this off leaves the copied file in place.",
+                "input": {
+                  "type": "bool",
+                  "default": false
+                },
+                "when": {
+                  "eq": ["useValetHome", true]
+                },
+                "apply": "restart"
+              },
+              {
+                "id": "idleCloseMs",
+                "label": "Unload idle threads after (ms)",
+                "summary": "The next prompt resumes the thread. 0 keeps them loaded.",
+                "input": {
+                  "type": "duration",
+                  "min": 0,
+                  "default": 900000
+                },
+                "advanced": true
+              },
+              {
+                "id": "codexPath",
+                "label": "Codex binary",
+                "summary": "Unset: codex on PATH, then ~/.local/bin/codex. Applies when the app-server next starts.",
+                "input": {
+                  "type": "path",
+                  "kind": "file"
+                },
+                "advanced": true
+              },
+              {
+                "id": "args",
+                "label": "App-server arguments",
+                "summary": "Extra arguments for codex app-server.",
+                "input": {
+                  "type": "tags"
+                },
+                "advanced": true
+              },
+              {
+                "id": "env",
+                "label": "App-server environment",
+                "summary": "Merged over valet's own, e.g. CODEX_HOME.",
+                "input": {
+                  "type": "map",
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "advanced": true
+              },
+              {
+                "id": "config",
+                "label": "Codex config overrides",
+                "summary": "Sent with every thread, one dotted key per row, e.g. model_provider = my-proxy. Values that parse as JSON (numbers, true, {...}) are sent as that.",
+                "input": {
+                  "type": "map",
+                  "key": {
+                    "type": "string",
+                    "label": "Key"
+                  },
+                  "value": {
+                    "type": "string",
+                    "label": "Value"
                   }
                 },
                 "advanced": true

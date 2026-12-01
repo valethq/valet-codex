@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { PluginContext, Setting, SettingsContribution } from "@valethq/sdk";
+import type { Display, PluginContext, Setting, SettingsContribution } from "@valethq/sdk";
 import type { CodexConfig } from "../src/config";
 import {
   approvalPolicy,
@@ -17,8 +17,9 @@ import type { UsageService } from "../src/usage";
 const ctxOf = (config: CodexConfig) => ({ config }) as unknown as PluginContext<CodexConfig>;
 const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "manifest.json"), "utf8"));
 const props: Record<string, { default?: unknown }> = Object.fromEntries(
-  (manifest.settings.sections.inference.subsections as { items: Setting[] }[])
+  (manifest.settings.sections.inference.subsections as { items: (Setting | Display)[] }[])
     .flatMap((s) => s.items)
+    .filter((s) => "input" in s)
     .map((s) => [s.id, { default: s.input.default }]),
 );
 
@@ -53,12 +54,20 @@ test("settings@2 carries plan usage as a runtime subsection with a refresh actio
     },
   };
   let refreshed = 0;
+  let reloadedModels = 0;
   const usage: UsageService = {
+    account: async () => ({ text: "Signed in", tone: "good" }),
     view: async () => [{ type: "note", text: "usage" }],
     refresh: async () => void refreshed++,
     update() {},
   };
-  registerSettings(ctx as never, usage, async () => []);
+  registerSettings(
+    ctx as never,
+    usage,
+    async () => [],
+    async () => void reloadedModels++,
+  );
+  expect(await provided?.views?.auth?.({})).toEqual({ text: "Signed in", tone: "good" });
   expect(await provided?.subsections?.()).toEqual([
     {
       id: "usage",
@@ -70,4 +79,6 @@ test("settings@2 carries plan usage as a runtime subsection with a refresh actio
   ]);
   await provided?.actions?.refresh?.({});
   expect(refreshed).toBe(1);
+  await provided?.actions?.reloadModels?.({});
+  expect(reloadedModels).toBe(1);
 });

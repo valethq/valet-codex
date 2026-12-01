@@ -23,6 +23,7 @@ export const PROVIDER_KEY = "codex";
 export interface Provider {
   provider: AgentProvider;
   usage: UsageService;
+  reloadModels(): Promise<void>;
   dispose(): Promise<void>;
 }
 
@@ -117,6 +118,7 @@ export function createProvider(ctx: PluginContext<CodexConfig>, spawn: Spawner =
   return {
     provider,
     usage,
+    reloadModels: catalog.reload,
     dispose: async () => {
       await Promise.all([...sessions].map((s) => s.close()));
       await server.close();

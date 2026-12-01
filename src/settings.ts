@@ -44,6 +44,7 @@ export function registerSettings(
   ctx: Ctx,
   usage: UsageService,
   listModels: () => Promise<ModelInfo[]>,
+  reloadModels: () => Promise<void>,
 ): void {
   ctx.scopes.define({ name: "settings", version: 2, cardinality: "many" });
   ctx.scopes.provide("settings", {
@@ -53,7 +54,8 @@ export function registerSettings(
       efforts: async ({ model }): Promise<Option[]> =>
         ((await listModels()).find((m) => m.id === model)?.efforts ?? []).map((e) => ({ value: e })),
     },
-    actions: { refresh: () => usage.refresh(true) },
+    views: { auth: () => usage.account() },
+    actions: { refresh: () => usage.refresh(true), reloadModels },
     subsections: async () => [
       { id: "usage", label: "Plan usage", order: -1, refreshMs: 15_000, items: await usage.view() },
     ],

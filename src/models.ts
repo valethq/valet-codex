@@ -70,6 +70,7 @@ export interface ModelCatalog {
   /** The service tier that means fast mode for `model`; "priority" when the list doesn't say. */
   fastTier(model: string): string;
   /** Records the window a turn reported (`modelContextWindow`), so the picker shows the real one. */
+  reload(): Promise<void>;
   learnWindow(model: string, tokens: number): void;
 }
 
@@ -80,16 +81,19 @@ export function createCatalog(
 ): ModelCatalog {
   const windows = new Map<string, number>();
   let cached: { at: number; models: ModelConfig[] } | undefined;
-  const configs = async (): Promise<ModelConfig[]> => {
+  const configs = async (force = false): Promise<ModelConfig[]> => {
     const configured = cfg()?.models;
     if (configured) return configured;
-    if (!cached || now() - cached.at > LIST_TTL_MS)
+    if (force || !cached || now() - cached.at > LIST_TTL_MS)
       cached = { at: now(), models: fromCodex(await fetchList()) };
     return cached.models;
   };
   return {
     async list() {
       return (await configs()).map((m) => toModelInfo(m, windows));
+    },
+    async reload() {
+      await configs(true);
     },
     fastTier(model) {
       const listed = cfg()?.models ?? cached?.models ?? [];
