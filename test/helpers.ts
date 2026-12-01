@@ -6,7 +6,8 @@ import type {
   RouteHandler,
   ToolSurface,
 } from "@valethq/sdk";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CodexConfig } from "../src/config";
@@ -141,14 +142,8 @@ export function tempDirs() {
     /** `graceMs` waits out child processes that were killed but may still write, then removes again. */
     cleanup: async (graceMs = 0) => {
       const dirs = made.splice(0);
-      const rm = () => {
-        for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
-      };
-      rm();
-      if (graceMs > 0) {
-        await Bun.sleep(graceMs);
-        rm();
-      }
+      if (graceMs > 0) await Bun.sleep(graceMs);
+      for (const dir of dirs) await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     },
   };
 }

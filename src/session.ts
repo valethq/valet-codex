@@ -72,6 +72,7 @@ export class CodexSession implements AgentSession, ThreadListener {
   private loaded = false;
   /** A turn was sent, so the thread has a rollout and can be resumed. */
   private used = false;
+  private historyLost = false;
   private persona?: string;
   private pendingPersona?: string;
   private model: string;
@@ -108,6 +109,8 @@ export class CodexSession implements AgentSession, ThreadListener {
 
   private async load(resume: string | undefined, persona?: string): Promise<void> {
     const { server, gate, log } = this.init;
+    const previous = this.threadId;
+    const hadHistory = this.used;
     const conn = await server.connect();
     if (!conn.trust)
       throw new Error("codex did not load valet's tool gate hook, so valet will not start a thread");
@@ -144,7 +147,7 @@ export class CodexSession implements AgentSession, ThreadListener {
     }
     if (!id) this.used = false;
     id ??= (await conn.rpc.request<{ thread: { id: string } }>("thread/start", params)).thread.id;
-    const changed = this.threadId !== "" && id !== this.threadId;
+    const changed = previous !== "" && id !== previous;
     this.threadId = id;
     this.loaded = true;
     this.persona = text;
@@ -159,9 +162,14 @@ export class CodexSession implements AgentSession, ThreadListener {
     const listed = await conn.rpc.request("hooks/list", { threadId: id }).catch(() => undefined);
     if (!gateActive(listed, gate.command)) {
       await this.unload();
+      gate.unregister(id);
       throw new Error("valet's tool gate is not active in the codex thread (hooks disabled or not trusted)");
     }
-    if (changed) this.init.onThread(id);
+    if (changed) {
+      gate.unregister(previous);
+      this.historyLost ||= hadHistory;
+      this.init.onThread(id);
+    }
   }
 
   private async unload(): Promise<void> {
@@ -219,11 +227,10 @@ export class CodexSession implements AgentSession, ThreadListener {
     signal: AbortSignal,
   ): AsyncIterable<AgentEvent> {
     if (input.preamble) this.pendingPersona = input.preamble;
-    const threadId = this.threadId;
     const summary = this.init.cfg().reasoningSummary ?? "auto";
     yield* this.run(
       async (rpc) => {
-        const reseeded = this.threadId !== threadId && input.reseed;
+        const reseeded = this.historyLost && input.reseed;
         const content = reseeded ? await reseeded() : input.content;
         const items = await userInput(content, this.init.readBlob);
         const r = await rpc.request("turn/start", {
@@ -235,6 +242,7 @@ export class CodexSession implements AgentSession, ThreadListener {
           summary,
         });
         this.used = true;
+        this.historyLost = false;
         return r;
       },
       signal,
@@ -258,17 +266,15 @@ export class CodexSession implements AgentSession, ThreadListener {
       const old = this.threadId;
       await this.unload();
       await this.load(this.used ? old : undefined, next);
-      if (this.threadId !== old) this.init.gate.unregister(old);
     } else if (!this.loaded) {
-      const before = this.threadId;
-      await this.load(this.threadId);
-      if (this.threadId !== before && !canReseed)
-        this.turn?.channel.push({
-          type: "notice",
-          level: "warning",
-          text: "Codex could not resume its thread, so this turn starts without the earlier context.",
-        });
+      await this.load(this.used ? this.threadId : undefined, this.persona);
     }
+    if (this.historyLost && !canReseed)
+      this.turn?.channel.push({
+        type: "notice",
+        level: "warning",
+        text: "Codex could not resume its thread, so this turn starts without the earlier context.",
+      });
     return (await this.init.server.connect()).rpc;
   }
 

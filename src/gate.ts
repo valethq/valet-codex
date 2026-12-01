@@ -73,13 +73,22 @@ export interface Gate {
 }
 
 const shellQuote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
+const powershellQuote = (s: string) => `'${s.replaceAll("'", "''")}'`;
+
+function hookCommand(args: string[]): string {
+  if (process.platform !== "win32") return args.map(shellQuote).join(" ");
+  // Codex runs hooks through a Windows shell. Keep paths with spaces out of its command-line quoting.
+  const script = `& ${args.map(powershellQuote).join(" ")}; exit $LASTEXITCODE`;
+  const encoded = Buffer.from(script, "utf16le").toString("base64");
+  return `powershell.exe -NoProfile -NonInteractive -EncodedCommand ${encoded}`;
+}
 
 export function createGate(http: HttpHost, runtime = process.execPath): Gate {
   const token = randomUUID();
   const want = Buffer.from(`Bearer ${token}`);
   const threads = new Map<string, GateTarget>();
   const script = join(import.meta.dir, "gate-hook.ts");
-  const command = [runtime, script, http.url("/gate")].map(shellQuote).join(" ");
+  const command = hookCommand([runtime, script, http.url("/gate")]);
   http.route(
     "POST",
     "/gate",

@@ -38,7 +38,13 @@ test("open: spawns app-server once, starts a thread with the gate hook trusted",
   expect(spawn.args.slice(0, 2)).toEqual(["app-server", "--x"]);
   expect(spawn.args.at(-2)).toBe("-c");
   expect(spawn.env.VALET_CODEX_GATE_TOKEN).toMatch(/^[0-9a-f-]{36}$/);
-  expect(codex.proc.hookCommand).toContain("gate-hook.ts");
+  const hookCommand = codex.proc.hookCommand;
+  if (!hookCommand) throw new Error("Codex did not receive the gate hook command");
+  const hookScript =
+    process.platform === "win32"
+      ? Buffer.from(hookCommand.split(" ").at(-1) ?? "", "base64").toString("utf16le")
+      : hookCommand;
+  expect(hookScript).toContain("gate-hook.ts");
   const init = codex.calls("initialize")[0] as { capabilities: unknown };
   expect(init.capabilities).toEqual({ experimentalApi: true });
   const p = codex.calls("thread/start")[0] as Record<string, unknown>;
@@ -61,7 +67,7 @@ test("open: spawns app-server once, starts a thread with the gate hook trusted",
   expect(config.hooks?.state).toEqual({
     "/<session-flags>/config.toml:pre_tool_use:0:0": { trusted_hash: HASH },
   });
-  expect(JSON.stringify(config.hooks?.PreToolUse)).toContain("gate-hook.ts");
+  expect(JSON.stringify(config.hooks?.PreToolUse)).toContain(JSON.stringify(hookCommand));
 });
 
 test("a thread whose gate hook is not trusted is refused", async () => {
@@ -395,16 +401,17 @@ test("answers steer only the active turn that asked the async question", async (
   });
   h = fakeCtx({}, codex.spawn);
   const s = await open(h);
-  let steer: ((text: string) => Promise<boolean>) | undefined;
+  let reply: ((text: string) => Promise<void>) | undefined;
   const events = [];
   for await (const event of s.prompt(input("go"), ac())) {
     events.push(event);
-    if (event.type !== "async-question") continue;
-    steer = event.steer;
-    expect(await steer("blue")).toBe(true);
+    if (event.type !== "interaction" || event.request.delivery !== "async") continue;
+    reply = async (text) => event.respond({ type: "text", text });
+    await reply("blue");
     answered.resolve();
   }
-  expect(await steer?.("red")).toBe(false);
+  if (!reply) throw new Error("Codex did not emit an async question");
+  await expect(reply("red")).rejects.toThrow("can no longer be steered");
   expect(textOf(events)).toBe("");
   expect(codex.calls("turn/steer")).toEqual([
     {
@@ -589,10 +596,34 @@ test("an idle thread is unsubscribed and resumed by the next prompt", async () =
 test("an idle thread that disappears is rebuilt before the next prompt", async () => {
   const codex = new FakeCodex();
   h = fakeCtx({ idleCloseMs: 20 }, codex.spawn);
+  const checkout = "C:/valet/project/runner";
+  Object.assign(h.ctx.store.sessions, {
+    get: () => ({ id: "s1", projectId: "p1", settings: { chauffeurWorktree: true } }),
+  });
+  const directory = (sessionId: string) => {
+    expect(sessionId).toBe("s1");
+    return checkout;
+  };
+  Object.assign(h.ctx, {
+    scopes: {
+      get: (name: string) => {
+        expect(name).toBe("chauffeur-workspace");
+        return { directory };
+      },
+    },
+  });
   const s = await open(h);
-  await collect(s.prompt(input("one"), ac()));
+  const unexpectedReseed = async () => {
+    throw new Error("The first turn already has its prompt content");
+  };
+  const first = await collect(s.prompt({ ...input("one", "persona"), reseed: unexpectedReseed }, ac()));
+  expect(first.at(-1)).toEqual({ type: "finish", reason: "stop" });
   await Bun.sleep(60);
   codex.threads.delete(s.resumeId);
+  const interrupted = await collect(
+    s.prompt({ ...input("missing turns only"), reseed: unexpectedReseed }, ac()),
+  );
+  expect(interrupted.at(-1)).toMatchObject({ type: "finish", reason: "error" });
   const events = await collect(
     s.prompt(
       {
@@ -602,7 +633,9 @@ test("an idle thread that disappears is rebuilt before the next prompt", async (
       ac(),
     ),
   );
-  expect(s.resumeId).toBe("thr_2");
+  expect(s.resumeId).toBe("thr_3");
+  expect(codex.calls("thread/resume").every((params) => params.cwd === checkout)).toBe(true);
+  expect(codex.calls("thread/start").map((params) => params.cwd)).toEqual([checkout, checkout, checkout]);
   expect(codex.calls("turn/start").at(-1)?.input).toEqual([
     { type: "text", text: "full history and next prompt", text_elements: [] },
   ]);

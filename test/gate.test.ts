@@ -94,7 +94,8 @@ afterEach(() => {
 });
 
 async function runHook(command: string, body: unknown, token: string) {
-  const proc = Bun.spawn(["sh", "-c", command], {
+  const args = process.platform === "win32" ? command.split(" ") : ["sh", "-c", command];
+  const proc = Bun.spawn(args, {
     stdin: new Blob([JSON.stringify(body)]),
     stdout: "pipe",
     stderr: "pipe",
@@ -118,7 +119,7 @@ test("the hook script asks the route and prints its verdict", async () => {
   expect(JSON.parse(denied.out)).toEqual(denial("nope"));
   gate.register("thr_1", target().t);
   expect(await runHook(gate.command, hook("Bash"), gate.token)).toEqual({ out: "", err: "", code: 0 });
-});
+}, 30_000);
 
 test("the hook script fails closed: bad token or no valet means exit 2", async () => {
   const http = httpHost();
@@ -131,12 +132,18 @@ test("the hook script fails closed: bad token or no valet means exit 2", async (
   const down = await runHook(gate.command, hook("Bash"), gate.token);
   expect(down.code).toBe(2);
   expect(down.err).toContain("valet's tool gate failed");
-});
+}, 30_000);
 
 test("the hook command quotes paths with spaces and quotes", () => {
   const http = httpHost();
   stop = http.stop;
   const gate = createGate(http.host, "/opt/my bun's/bun");
+  if (process.platform === "win32") {
+    expect(gate.command).toStartWith("powershell.exe -NoProfile -NonInteractive -EncodedCommand ");
+    const payload = Buffer.from(gate.command.split(" ").at(-1) ?? "", "base64").toString("utf16le");
+    expect(payload).toContain("& '/opt/my bun''s/bun'");
+    return;
+  }
   expect(
     gate.command.startsWith(
       `'/opt/my bun'\\''s/bun' '${join(import.meta.dir, "..", "src", "gate-hook.ts")}'`,

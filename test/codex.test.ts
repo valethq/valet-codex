@@ -132,9 +132,13 @@ test.skipIf(!available)(
           ac(),
         ),
       );
-      const question = events.find((event) => event.type === "async-question");
-      expect(question?.request).toMatchObject({
+      const question = events.find(
+        (event) => event.type === "interaction" && event.request.delivery === "async",
+      );
+      if (question?.type !== "interaction") throw new Error("Codex did not emit an async question");
+      expect(question.request).toMatchObject({
         kind: "question",
+        delivery: "async",
         title: "What drink?",
         options: [
           { id: "Tea", label: "Tea" },
@@ -143,7 +147,9 @@ test.skipIf(!available)(
       });
       expect(textOf(events)).not.toContain("What drink?");
       expect(events.at(-1)).toEqual({ type: "finish", reason: "stop" });
-      expect(await question?.steer("Tea")).toBe(false);
+      await expect(Promise.resolve(question.respond({ type: "option", optionId: "Tea" }))).rejects.toThrow(
+        "can no longer be steered",
+      );
     } finally {
       await s.close();
     }
@@ -157,13 +163,13 @@ test.skipIf(!available)(
     const s = await session("shell");
     gated.length = 0;
     const marker = join(work, "ran");
-    const allowed = await collect(s.prompt(input(`CALL exec_command {"cmd":"echo hi > ${marker}"}`), ac()));
-    expect(gated).toEqual(["Bash"]);
+    const allowed = await collect(s.prompt(input('CALL exec_command {"cmd":"echo hi > ran"}'), ac()));
+    expect(gated, JSON.stringify(allowed)).toEqual(["Bash"]);
     expect(allowed.find((e) => e.type === "tool-start")).toMatchObject({ name: "Bash" });
     expect(existsSync(marker)).toBe(true);
     verdict = () => ({ denied: "not here" });
     const blocked = join(work, "blocked");
-    const denied = await collect(s.prompt(input(`CALL exec_command {"cmd":"touch ${blocked}"}`), ac()));
+    const denied = await collect(s.prompt(input('CALL exec_command {"cmd":"echo hi > blocked"}'), ac()));
     verdict = (_n, i) => ({ input: i });
     const call = denied.find((event) => event.type === "tool-start");
     if (!call) throw new Error("Expected a tool start for the denied call");

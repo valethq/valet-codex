@@ -6,6 +6,7 @@ import { hideGlobalAgents } from "./globalAgents";
 import { createCatalog } from "./models";
 import { CodexServer } from "./server";
 import { CodexSession } from "./session";
+import { sessionDirectory } from "./session-project";
 import {
   approvalPolicy,
   hideBuiltinTools,
@@ -58,7 +59,8 @@ export function createProvider(ctx: PluginContext<CodexConfig>, spawn: Spawner =
     ctx.log,
   );
   const catalog = createCatalog(cfg, async () => (await server.connect()).rpc.request("model/list", {}));
-  const provider: AgentProvider = {
+  const provider: AgentProvider & { supportsRunnerWorktree: true } = {
+    supportsRunnerWorktree: true,
     kind: "agent",
     id: PROVIDER_KEY,
     label: "Codex",
@@ -66,15 +68,14 @@ export function createProvider(ctx: PluginContext<CodexConfig>, spawn: Spawner =
     listModels: () => catalog.list(),
     utility: createUtility(ctx, server),
     async open(opts): Promise<AgentSession> {
-      const session = ctx.store.sessions.get(opts.sessionId);
-      const project = session && ctx.store.projects.get(session.projectId);
+      const cwd = sessionDirectory(ctx, opts.sessionId, opts.cwd);
       const save = (resumeId: string) =>
         ctx.store.sessions.setProviderState(opts.sessionId, PROVIDER_KEY, { resumeId });
       const codex: CodexSession = await CodexSession.open(
         {
           server,
           gate,
-          cwd: project?.workspaceDir ?? opts.cwd,
+          cwd,
           model: opts.model,
           ...(opts.effort === undefined ? {} : { effort: opts.effort }),
           ...(opts.fast === undefined ? {} : { fast: opts.fast }),

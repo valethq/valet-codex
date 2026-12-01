@@ -238,14 +238,21 @@ export function mapNotification(
                 )
               : [];
             questions.push({
-              type: "async-question",
+              type: "interaction",
               request: {
                 kind: "question",
+                delivery: "async",
                 title,
                 callId: id,
                 ...(choices.length && { options: choices.map((label) => ({ id: label, label })) }),
               },
-              steer,
+              validateResponse: (response) => response.type !== "values",
+              async respond(response) {
+                if (response.type === "values") throw new Error("Codex expects a text or option answer");
+                const answer = response.type === "text" ? response.text : response.optionId;
+                if (!(await steer(answer)))
+                  throw new Error("The originating Codex turn can no longer be steered");
+              },
             });
           }
           if (questions.length) return questions;
