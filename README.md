@@ -46,6 +46,8 @@ Settings are this plugin's config (valet-core 12.1): the UI edits them through c
 
 | Key                         | Meaning                                                                                                                                                                                     |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `useValetHome`              | Default `false`. Set `CODEX_HOME` to `<valetHome>/data/valet-codex/home` for Valet’s Codex processes.                                                                                       |
+| `reuseExistingConfig`       | Default `false`. With `useValetHome`, copy the existing `config.toml` if the managed home has no copy.                                                                                      |
 | `codexPath`                 | The `codex` binary. Default: `codex` on PATH, then `~/.local/bin/codex`.                                                                                                                    |
 | `args`                      | Extra `codex app-server` arguments, e.g. `["-c", "model_provider=\"my-proxy\""]`. Applied when the app-server starts.                                                                       |
 | `env`                       | Extra environment for the app-server, e.g. `{ "CODEX_HOME": "/srv/codex" }`.                                                                                                                |
@@ -64,6 +66,8 @@ Settings are this plugin's config (valet-core 12.1): the UI edits them through c
 | `models`                    | Replace `model/list`: `{ id, name?, contextWindow?, maxOutputTokens?, efforts?, defaultEffort?, fastTier?, fastByDefault?, input? }`. Needed for providers whose models Codex doesn't list. |
 
 Sandbox, approvals and `hideBuiltinTools` are read when a thread loads (start, resume after idle), so config changes apply then. `args`, `env` and `ignoreGlobalAgentsMd` apply when the app-server next starts.
+
+Enable **Use Valet's Codex home** in Runtime to keep new Valet conversations in their own history. Existing provider transcripts stay in their original home, so a Valet conversation from before the switch may start a fresh provider session. Set up authentication in the managed home if needed. **Reuse existing Codex config.toml** copies the file from the original `CODEX_HOME` (or `~/.codex`). After the copy, you can edit either file independently. Turning off reuse leaves the copy in place. An explicit plugin `env.CODEX_HOME` supplies the copy source. The managed home takes precedence for app-server launches and also contains the app-server’s SQLite state. Both settings apply on the next app-server start.
 
 ## Tests
 

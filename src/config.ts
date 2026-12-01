@@ -24,6 +24,10 @@ export interface ModelConfig {
 }
 
 export interface CodexConfig {
+  /** Store provider sessions and settings under Valet’s plugin data directory. */
+  useValetHome?: boolean;
+  /** Seed the managed home with the existing config.toml if missing. */
+  reuseExistingConfig?: boolean;
   /** Path to the `codex` binary. Default: `codex` on PATH, then ~/.local/bin/codex. */
   codexPath?: string;
   /** Extra arguments for `codex app-server`, e.g. ["--enable", "some_feature"]. */

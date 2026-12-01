@@ -3,6 +3,7 @@ import type { AgentProvider, AgentSession, PluginContext } from "@valethq/sdk";
 import { type CodexConfig, DEFAULT_IDLE_CLOSE_MS } from "./config";
 import { createGate, GATE_TOKEN_ENV } from "./gate";
 import { hideGlobalAgents } from "./globalAgents";
+import { prepareHome } from "./home";
 import { createCatalog } from "./models";
 import { CodexServer } from "./server";
 import { CodexSession } from "./session";
@@ -37,10 +38,21 @@ export function createProvider(ctx: PluginContext<CodexConfig>, spawn: Spawner =
     log: ctx.log,
     version: ctx.plugin.version,
     launch: () => {
+      const config = cfg();
+      const home = config.useValetHome ? prepareHome(config, ctx.paths.data) : undefined;
       const launch = {
-        command: findCodex(cfg().codexPath),
-        args: ["app-server", ...(cfg().args ?? [])],
-        env: { ...process.env, ...cfg().env, [GATE_TOKEN_ENV]: gate.token },
+        command: findCodex(config.codexPath),
+        args: [
+          "app-server",
+          ...(config.args ?? []),
+          ...(home ? ["-c", `sqlite_home=${JSON.stringify(home)}`] : []),
+        ],
+        env: {
+          ...process.env,
+          ...config.env,
+          ...(home && { CODEX_HOME: home }),
+          [GATE_TOKEN_ENV]: gate.token,
+        },
         cwd: tmpdir(),
       };
       return ignoreGlobalAgentsMd(ctx) ? hideGlobalAgents(launch, ctx.paths.cache) : launch;

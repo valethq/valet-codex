@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ToolSurface } from "@valethq/sdk";
 import { findCodex } from "../src/spawn";
@@ -277,6 +277,46 @@ test.skipIf(!available || !Bun.which("bwrap"))(
     };
     expect(await turn(false)).toContain("GLOBAL-AGENTS-MARKER");
     expect(await turn(true)).not.toContain("GLOBAL-AGENTS-MARKER");
+  },
+  60_000,
+);
+
+test.skipIf(!available)(
+  "the managed home stores resumable turns and copies config without overwriting",
+  async () => {
+    const source = temp.make("valet-codex-source-");
+    const data = temp.make("valet-codex-data-");
+    const managed = join(data, "home");
+    const original = 'model_provider = "fake"\n';
+    writeFileSync(join(source, "config.toml"), original);
+    const start = () => {
+      const c = fakeCtx({
+        codexPath: codex,
+        env: { CODEX_HOME: source, CODEX_SQLITE_HOME: source },
+        useValetHome: true,
+        reuseExistingConfig: true,
+        args: ["-c", `model_providers.fake={name="fake",base_url="${model.url}",wire_api="responses"}`],
+        models: [{ id: "test-model" }],
+      });
+      Object.assign(c.ctx.paths, { data });
+      return c;
+    };
+    const turn = async (resumeId?: string) => {
+      const c = start();
+      try {
+        const s = await open(c, { cwd: work, model: "test-model", resumeId });
+        expect(textOf(await collect(s.prompt(input("hello"), ac())))).toBe("pong");
+        return s.resumeId;
+      } finally {
+        await c.dispose();
+      }
+    };
+    const id = await turn();
+    expect(existsSync(join(managed, "sessions"))).toBe(true);
+    expect(readdirSync(source)).toEqual(["config.toml"]);
+    writeFileSync(join(source, "config.toml"), "# updated original\n");
+    expect(await turn(id)).toBe(id);
+    expect(readFileSync(join(managed, "config.toml"), "utf8")).toBe(original);
   },
   60_000,
 );

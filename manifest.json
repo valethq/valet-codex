@@ -227,6 +227,31 @@
             "label": "Runtime",
             "items": [
               {
+                "id": "useValetHome",
+                "label": "Use Valet's Codex home",
+                "summary": "Keep new Valet conversations out of your regular Codex history.",
+                "details": "Stores Codex state under this plugin's Valet data directory. Existing conversations stay in their original home. Set up authentication in the new home if needed.",
+                "input": {
+                  "type": "bool",
+                  "default": false
+                },
+                "apply": "restart"
+              },
+              {
+                "id": "reuseExistingConfig",
+                "label": "Reuse existing Codex config.toml",
+                "summary": "Copy config.toml into Valet's home if it has no copy yet.",
+                "details": "Valet keeps its own copy. Turning this off leaves the copied file in place.",
+                "input": {
+                  "type": "bool",
+                  "default": false
+                },
+                "when": {
+                  "eq": ["useValetHome", true]
+                },
+                "apply": "restart"
+              },
+              {
                 "id": "idleCloseMs",
                 "label": "Unload idle threads after (ms)",
                 "summary": "The next prompt resumes the thread. 0 keeps them loaded.",
